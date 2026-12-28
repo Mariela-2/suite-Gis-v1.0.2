@@ -1,0 +1,26 @@
+GLYPHS LOCALES (OPCIONAL) — modo offline / escritorio
+=====================================================
+El visor usa por defecto el servidor PÚBLICO de glyphs de MapLibre:
+  https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf
+No requiere token y publica "Noto Sans Regular" y "Noto Sans Bold".
+
+Si necesitas ejecutar SIN INTERNET (p. ej. una estación de trabajo
+aislada con desktop.py), puedes auto-hospedar los glyphs aquí:
+
+  static/fonts/Noto Sans Bold/0-255.pbf
+  static/fonts/Noto Sans Bold/256-511.pbf
+  static/fonts/Noto Sans Regular/0-255.pbf
+  ... (los rangos que necesites; el latino básico es 0-255)
+
+Cómo obtenerlos:
+  - Descárgalos del repo público maplibre/demotiles (carpeta /font), o
+  - Genera tus propios .pbf desde un .ttf con la herramienta
+    "font-maker" / "node-fontnik" (build-glyphs).
+
+Luego activa el modo local añadiendo ANTES de cargar app.js, en
+index.html:
+    <script>window.GEO_GLYPHS_LOCAL = true;</script>
+
+Si el CDN falla en tiempo de ejecución, el visor cambia AUTOMÁTICAMENTE
+a /fonts (servido por Flask). Si /fonts tampoco tiene los .pbf, las
+etiquetas no se mostrarán, pero el resto del visor seguirá funcionando.

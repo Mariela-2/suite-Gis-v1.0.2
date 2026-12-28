@@ -1,0 +1,39 @@
+
+#  Suite GIS v1.0.2 - dependencias de ejecucion y de empaquetado
+#  Instalar en Windows con:  pip install -r requerimientos.txt
+#  (Se recomienda Python 3.10, 3.11 o 3.12 de 64 bits.)
+
+# -- Interfaz grafica --
+PySide6
+
+# -- Graficos / previsualizacion --
+matplotlib
+
+# -- Stack geoespacial --
+geopandas
+shapely
+pyproj
+fiona
+
+# -- Formatos DXF / KMZ y mapas base --
+ezdxf
+simplekml
+contextily
+
+# -- Excel --
+openpyxl
+
+# -- Geoportal (Visor Mapa Base) --
+flask
+flask-wtf
+waitress
+
+# -- Utilidades (monitor de RAM en la barra de estado; opcional) --
+psutil
+
+# -- Empaquetado a .exe --
+pyinstaller
+
+# -- Pruebas y cobertura (SonarQube) --
+pytest
+pytest-cov

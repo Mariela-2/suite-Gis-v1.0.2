@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<title>Visor Mapa Base — Geoportal del Perú</title>
+
+<!-- MapLibre GL JS + Turf.js + Mapbox GL Draw.
+     Compatible con QWebEngineView (Chromium): MapLibre usa WebGL,
+     disponible en PySide6 con QWebEngineView por defecto. -->
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css"
+      integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V"
+      crossorigin="anonymous">
+<link rel="stylesheet" href="https://unpkg.com/@mapbox/mapbox-gl-draw@1.4.3/dist/mapbox-gl-draw.css"
+      integrity="sha384-4Y8+jUOlZUhQTrhjMAldWS0wpm/HjKvwEzKSXzLoaf3HJozxCpjiRXmXq71XbLT6"
+      crossorigin="anonymous">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"
+        integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj"
+        crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@turf/turf@7.1.0/turf.min.js"
+        integrity="sha384-V2sTNoSKrI8N2u8kNbpZ2kJh54vI+OABRWz1t5/4m+fJuVeIoIkmILoRhQ/XRqrS"
+        crossorigin="anonymous"></script>
+<!-- mapbox-gl-draw expone la global "MapboxDraw"; funciona con MapLibre. -->
+<script src="https://unpkg.com/@mapbox/mapbox-gl-draw@1.4.3/dist/mapbox-gl-draw.js"
+        integrity="sha384-9tKNac0N0Yq08XtOQRfX8ivYwyzoSOriQtGhBKAxi2ezpT1C859IZ9bO1QNrKmMX"
+        crossorigin="anonymous"></script>
+
+<link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body>
+
+<!-- Pantalla de arranque -->
+<div id="boot">
+  <div class="spin"></div>
+  <small id="boot-msg">Cargando el mapa…</small>
+</div>
+
+<div id="viewDiv"></div>
+
+<!--  Barra superior con menú de Herramientas avanzadas            -->
+<div id="topbar">
+  <div class="tb-brand">
+    <span class="tb-logo"></span>
+    <span class="tb-title">Visor Mapa Base</span>
+  </div>
+  <div class="tb-tools">
+    <button class="tb-btn" id="tb-toggle-panel" title="Mostrar / ocultar panel">☰ Panel</button>
+
+    <!-- Interruptor de Modo Avanzado: muestra/oculta las secciones avanzadas -->
+    <button class="tb-btn tb-primary" id="tb-modo-avanzado"
+            aria-pressed="false" title="Activar o desactivar el Modo Avanzado">
+      <span class="mode-ic">⚙</span>
+      <span class="mode-txt">Modo&nbsp;Avanzado: OFF</span>
+    </button>
+
+    <!-- Menú de herramientas PRO (solo disponible dentro del Modo Avanzado) -->
+    <div class="tb-menu" id="tb-menu-pro" hidden>
+      <button class="tb-btn" id="tb-avanzado">⋯ Más herramientas ▾</button>
+      <div class="tb-dropdown" id="tb-dropdown" hidden>
+        <button class="tb-item" data-act="tabla-atributos"><span>▤</span> Tabla de atributos</button>
+        <button class="tb-item" data-act="superp"><span>⧉</span> Detectar superposiciones</button>
+        <button class="tb-item" data-act="informe"><span>📄</span> Generar informe</button>
+        <div class="tb-sep"></div>
+        <button class="tb-item" data-act="grilla"><span>▦</span> Grilla de coordenadas UTM…</button>
+        <button class="tb-item" data-act="leyenda"><span>≣</span> Mostrar / ocultar leyenda</button>
+        <div class="tb-sep"></div>
+        <button class="tb-item" data-act="ubicacion"><span>📍</span> Ubicación administrativa</button>
+        <button class="tb-item" data-act="captura"><span>⤓</span> Captura PNG</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!--  Panel lateral                                                -->
+<aside id="panel" aria-label="Controles del geoportal">
+  <header class="head">
+    <span class="dot" aria-hidden="true"></span>
+    <div>
+      <b>Visor Mapa Base</b>
+      <small>Geoportal del Perú</small>
+    </div>
+    <span id="modo-badge" class="badge" title="Modo de ejecución">web</span>
+  </header>
+
+  <div class="body">
+
+    <!--  HERRAMIENTAS PRINCIPALES (siempre visibles al iniciar) -->
+    <section class="block block-principal">
+      <!-- Botón principal de carga: el más visible al iniciar -->
+      <button class="tool-cargar-cta" id="tool-cargar" title="Cargar un polígono desde archivo">
+        <span class="cta-ic">＋</span>
+        <span class="cta-txt">
+          <b>Agregar capa</b>
+          <small>shp · gpkg · geojson · kml · zip</small>
+        </span>
+      </button>
+
+      <h5>Herramientas</h5>
+      <div class="tool-grid">
+        <button class="tool-btn" id="tool-etiquetar" title="Etiquetar área y perímetro de los polígonos">
+          <span class="tic">🏷</span><span>Etiquetar Área y Perímetro</span>
+        </button>
+        <button class="tool-btn" id="tool-grilla" aria-pressed="false" title="Mostrar u ocultar la grilla UTM">
+          <span class="tic">▦</span><span>Mostrar Grilla</span>
+        </button>
+        <button class="tool-btn" id="tool-zoom-capa" title="Acercar a los polígonos cargados">
+          <span class="tic">⊙</span><span>Acercar a Capa</span>
+        </button>
+        <button class="tool-btn" id="tool-congelar" aria-pressed="false" title="Bloquear el desplazamiento del mapa (solo zoom)">
+          <span class="tic">❄</span><span>Congelar</span>
+        </button>
+      </div>
+
+      <!-- Controles rápidos de la grilla (se despliegan al activar la grilla) -->
+      <div class="quick-panel" id="grilla-rapida" hidden>
+        <div class="quick-head"><span>▦ Grilla</span></div>
+        <div class="quick-row">
+          <label for="qg-escala">Escala 1:</label>
+          <input type="number" id="qg-escala" min="100" step="100" value="10000" style="width:90px">
+        </div>
+        <div class="quick-row">
+          <label for="qg-color">Color</label>
+          <input type="color" id="qg-color" value="#ffffff">
+        </div>
+        <div class="quick-row">
+          <label for="qg-grosor">Grosor <b id="qg-grosor-val">3 px</b></label>
+          <input type="range" id="qg-grosor" min="0.5" max="6" step="0.5" value="3">
+        </div>
+        <div class="quick-row">
+          <label for="qg-fuente">Fuente <b id="qg-fuente-val">14 pt</b></label>
+          <input type="range" id="qg-fuente" min="6" max="24" step="1" value="14">
+        </div>
+        <div class="quick-row">
+          <label for="qg-alpha">Transparencia <b id="qg-alpha-val">0%</b></label>
+          <input type="range" id="qg-alpha" min="0" max="100" step="5" value="0">
+        </div>
+      </div>
+
+      <!-- Control rápido de color y transparencia de polígonos -->
+      <div class="quick-panel" id="poly-estilo" hidden>
+        <div class="quick-head"><span>🎨 Apariencia del polígono seleccionado</span></div>
+        <div class="quick-row">
+          <label for="qp-color">Color de relleno</label>
+          <input type="color" id="qp-color" value="#00ff88">
+        </div>
+        <div class="quick-row">
+          <label for="qp-alpha">Transparencia <b id="qp-alpha-val">78%</b></label>
+          <input type="range" id="qp-alpha" min="0" max="100" step="5" value="78">
+        </div>
+        <p class="quick-hint">Selecciona un polígono en la tabla para ajustar su apariencia en tiempo real.</p>
+      </div>
+    </section>
+
+    <!--  SECCIONES AVANZADAS (ocultas hasta activar Modo Avanzado) -->
+    <div id="secciones-avanzadas" hidden>
+
+    <!-- Buscar -->
+    <section class="block adv-section" hidden>
+      <h5>Buscar lugar</h5>
+      <input id="buscar" type="text" placeholder="Ciudad o departamento…"
+             autocomplete="off">
+      <ul id="resultados" class="res-lista"></ul>
+    </section>
+
+    <!-- Datos del servidor -->
+    <section class="block adv-section" hidden>
+      <h5>Opciones de carga</h5>
+      <select id="datum-select">
+        <option value="WGS84">Datum: WGS 84</option>
+        <option value="PSAD56">Datum: PSAD 56</option>
+      </select>
+      <select id="zona-select">
+        <option value="18S">Zona UTM 18S (Ayacucho/Lima)</option>
+        <option value="17S">Zona UTM 17S</option>
+        <option value="19S">Zona UTM 19S</option>
+      </select>
+      <p class="mini">Datum/zona se aplican solo si el archivo no trae CRS.</p>
+
+      <button class="btn cargar-cta" id="btn-cargar">
+        <span class="cta-ic">＋</span>
+        <span class="cta-txt">
+          <b>Agregar capa</b>
+          <small>shp · gpkg · geojson · kml · zip</small>
+        </span>
+      </button>
+      <input type="file" id="fileVector" hidden multiple
+             accept=".shp,.shx,.dbf,.prj,.cpg,.zip,.gpkg,.geojson,.json,.kml">
+      <p class="mini" id="estado-servidor">Procesado en el servidor.</p>
+    </section>
+
+    <!-- Unidades de medida -->
+    <section class="block adv-section" hidden>
+      <h5>Unidades de medida</h5>
+      <div class="uni-grid">
+        <label class="uni-lab">Área
+          <select id="unidad-area">
+            <option value="m2" selected>m² (metros²)</option>
+            <option value="ha">ha (hectáreas)</option>
+            <option value="km2">km² (kilómetros²)</option>
+          </select>
+        </label>
+        <label class="uni-lab">Perímetro
+          <select id="unidad-perim">
+            <option value="m" selected>m (metros)</option>
+            <option value="km">km (kilómetros)</option>
+          </select>
+        </label>
+      </div>
+      <p class="mini">Área en m² y perímetro en m con 2 decimales por defecto.</p>
+    </section>
+
+    </div><!-- /#secciones-avanzadas (parte 1) -->
+
+    <!-- Tabla de polígonos (resumen lateral) -->
+    <section class="block">
+      <h5>Polígonos cargados <span id="poly-count" class="count-badge">0</span></h5>
+      <div class="tabla-toolbar">
+        <button class="mini-btn" id="btn-sel-todos" title="Seleccionar todos">☑ Todos</button>
+        <button class="mini-btn" id="btn-sel-ninguno" title="Quitar selección">☐ Ninguno</button>
+        <button class="mini-btn" id="btn-abrir-tabla" title="Abrir tabla de atributos completa">▤ Tabla</button>
+      </div>
+      <div id="tabla-wrap">
+        <table id="tabla-poligonos">
+          <thead>
+            <tr>
+              <th></th>
+              <th></th>
+              <th>Nombre</th>
+              <th title="Área">Área</th>
+              <th title="Perímetro">Perím.</th>
+              <th title="Vértices">Vrt.</th>
+              <th class="col-accion">Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tabla-body">
+            <tr class="empty-row"><td colspan="7">Aún no hay polígonos. Usa “Agregar capa” para empezar.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="sel-actions" id="sel-actions" hidden>
+        <button class="btn small" id="btn-etiquetar-sel"><span class="ic">🏷</span> Etiquetar dimensiones a seleccionados</button>
+        <button class="btn small" id="btn-quitar-etiquetas"><span class="ic">⌫</span> Quitar etiquetas</button>
+        <button class="btn small" id="btn-zoom-multi"><span class="ic">⊙</span> Acercar a seleccionados</button>
+        <button class="btn small danger" id="btn-eliminar-poligono"><span class="ic">🗑</span> Eliminar polígono</button>
+      </div>
+    </section>
+
+    <!-- Opciones del polígono activo -->
+    <section class="block" id="block-seleccion" hidden>
+      <h5>Polígono activo</h5>
+      <div id="sel-info"></div>
+      <div class="opt-grid">
+        <label class="opt-row">
+          <input type="checkbox" id="opt-area"> Mostrar área / perímetro
+        </label>
+        <label class="opt-row">
+          <input type="checkbox" id="opt-lados"> Etiquetar lados (longitudes)
+        </label>
+        <label class="opt-row">
+          <input type="checkbox" id="opt-vertices"> Enumerar vértices
+        </label>
+      </div>
+      <button class="btn" id="btn-renombrar"><span class="ic">✎</span> Renombrar</button>
+      <button class="btn" id="btn-zoom-sel"><span class="ic">⊙</span> Centrar en el mapa</button>
+      <button class="btn danger" id="btn-eliminar-sel"><span class="ic">🗑</span> Eliminar polígono</button>
+    </section>
+
+    <!--  SECCIONES AVANZADAS (parte 2)                          -->
+    <div id="secciones-avanzadas-2" class="adv-section" hidden>
+
+    <!-- Capas -->
+    <section class="block">
+      <h5>Capas del Perú</h5>
+      <label class="capa-row">
+        <input type="checkbox" id="chk-dep" checked>
+        <span class="swatch sq" style="background:#ffdd00"></span>
+        Departamentos <span class="zoom-badge">zoom 0–8</span>
+      </label>
+      <label class="capa-row">
+        <input type="checkbox" id="chk-prov" checked>
+        <span class="swatch sq" style="background:#00e5ff"></span>
+        Provincias <span class="zoom-badge">zoom 8–12</span>
+      </label>
+      <label class="capa-row">
+        <input type="checkbox" id="chk-dist" checked>
+        <span class="swatch sq" style="background:#ff6b6b"></span>
+        Distritos <span class="zoom-badge">zoom 12+</span>
+      </label>
+      <label class="capa-row">
+        <input type="checkbox" id="chk-user" checked>
+        <span class="swatch rnd" style="background:#00ff88"></span>
+        Mis polígonos
+      </label>
+      <label class="capa-row">
+        <input type="checkbox" id="chk-grilla">
+        <span class="swatch sq" style="background:#ffffff;border:1px solid #5e7388"></span>
+        Grilla UTM
+      </label>
+    </section>
+
+    <!-- Mapa base -->
+    <section class="block">
+      <h5>Mapa base</h5>
+      <div class="bm-grid">
+        <button class="bm-btn active" data-bm="satellite">Satelital</button>
+        <button class="bm-btn" data-bm="hybrid">Híbrido</button>
+        <button class="bm-btn" data-bm="streets">Calles</button>
+        <button class="bm-btn" data-bm="topo">Topográfico</button>
+      </div>
+    </section>
+
+    <!-- Herramientas adicionales -->
+    <section class="block">
+      <h5>Herramientas adicionales</h5>
+      <button class="btn" id="btn-medir"><span class="ic">∟</span> Medir distancia</button>
+      <button class="btn" id="btn-area"><span class="ic">▱</span> Medir área</button>
+      <button class="btn" id="btn-zoom"><span class="ic">⊙</span> Zoom a mis capas</button>
+      <button class="btn" id="btn-ayacucho"><span class="ic">◉</span> Ir a Ayacucho</button>
+      <button class="btn" id="btn-peru"><span class="ic">◇</span> Ver todo el Perú</button>
+      <button class="btn" id="btn-limpiar"><span class="ic">⊗</span> Limpiar todo</button>
+    </section>
+
+    </div><!-- /#secciones-avanzadas-2 -->
+
+    <!-- Salida de análisis -->
+    <section class="block" id="block-analisis" hidden>
+      <h5>Resultado del análisis</h5>
+      <div id="analisis-salida"></div>
+    </section>
+  </div>
+  <!-- Manija para ensanchar el panel hacia la derecha (arrastrar) -->
+  <div id="panel-resizer" title="Arrastra para ensanchar el panel"></div>
+</aside>
+
+<!--  Rosa de los vientos (N/S/E/O)                                -->
+<div id="rosa" title="Orientación. Clic para reorientar al Norte.">
+  <svg viewBox="0 0 100 100" id="rosa-svg" aria-label="Rosa de los vientos">
+    <defs>
+      <linearGradient id="rosaNeedle" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ff5e5e"/>
+        <stop offset="100%" stop-color="#c81e3a"/>
+      </linearGradient>
+      <linearGradient id="rosaNeedleS" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#e8eef5"/>
+        <stop offset="100%" stop-color="#9fb3c8"/>
+      </linearGradient>
+    </defs>
+    <g id="rosa-rot">
+      <!-- Anillos -->
+      <circle cx="50" cy="50" r="47" class="rosa-ring"/>
+      <circle cx="50" cy="50" r="40" class="rosa-ring2"/>
+      <!-- Marcas cardinales menores -->
+      <g class="rosa-ticks">
+        <line x1="50" y1="6"  x2="50" y2="13"/>
+        <line x1="50" y1="94" x2="50" y2="87"/>
+        <line x1="6"  y1="50" x2="13" y2="50"/>
+        <line x1="94" y1="50" x2="87" y2="50"/>
+      </g>
+      <!-- Marcas intercardinales -->
+      <g class="rosa-ticks2">
+        <line x1="22" y1="22" x2="27" y2="27"/>
+        <line x1="78" y1="22" x2="73" y2="27"/>
+        <line x1="22" y1="78" x2="27" y2="73"/>
+        <line x1="78" y1="78" x2="73" y2="73"/>
+      </g>
+      <!-- Aguja bicolor (rombo) -->
+      <polygon points="50,12 58,50 50,52 42,50" fill="url(#rosaNeedle)" class="rosa-needle-n"/>
+      <polygon points="50,88 58,50 50,48 42,50" fill="url(#rosaNeedleS)" class="rosa-needle-s"/>
+      <circle cx="50" cy="50" r="3.4" class="rosa-hub"/>
+      <!-- Letras -->
+      <text x="50" y="22" class="rosa-lbl rosa-lblN">N</text>
+      <text x="50" y="84" class="rosa-lbl">S</text>
+      <text x="82" y="54" class="rosa-lbl">E</text>
+      <text x="18" y="54" class="rosa-lbl">O</text>
+    </g>
+  </svg>
+</div>
+
+<!-- HUD inferior -->
+<div id="hud">
+  <span><span class="k">Lat</span> <span class="v" id="h-lat">—</span></span>
+  <span><span class="k">Lon</span> <span class="v" id="h-lon">—</span></span>
+  <span><span class="k">Este (UTM)</span> <span class="v" id="h-este">—</span></span>
+  <span><span class="k">Norte (UTM)</span> <span class="v" id="h-norte">—</span></span>
+  <span><span class="k">Zoom</span> <span class="v" id="h-zoom">—</span></span>
+  <span><span class="k">Escala</span> <span class="v">1:<span id="h-scale">—</span></span></span>
+</div>
+
+<!--  Leyenda flotante                                             -->
+<div id="leyenda" hidden>
+  <div class="ley-head">
+    <b>Leyenda</b>
+    <button id="ley-cerrar" title="Cerrar">✕</button>
+  </div>
+  <div class="ley-body" id="ley-body">
+    <div class="ley-item"><span class="ley-line" style="background:#ffdd00"></span> Departamentos</div>
+    <div class="ley-item"><span class="ley-line" style="background:#00e5ff"></span> Provincias</div>
+    <div class="ley-item"><span class="ley-line" style="background:#ff6b6b"></span> Distritos</div>
+    <div class="ley-sep"></div>
+    <div id="ley-poligonos"></div>
+    <div class="ley-item" id="ley-grilla-item" hidden><span class="ley-line" style="background:#ffffff;border:1px solid #5e7388"></span> Grilla UTM</div>
+  </div>
+</div>
+
+<!--  Tabla de atributos (modal grande tipo ArcGIS)               -->
+<div id="atrib-modal" class="modal" hidden>
+  <div class="modal-card grande">
+    <div class="modal-head">
+      <b>▤ Tabla de atributos</b>
+      <div class="atrib-tools">
+        <button class="mini-btn" id="atrib-sel-todos">☑ Todos</button>
+        <button class="mini-btn" id="atrib-sel-ninguno">☐ Ninguno</button>
+        <button class="mini-btn" id="atrib-etiquetar">🏷 Etiquetar selección</button>
+        <button class="mini-btn" id="atrib-zoom">⊙ Acercar selección</button>
+        <button class="mini-btn" id="atrib-exportar-csv">⤓ CSV</button>
+      </div>
+      <button class="modal-x" id="atrib-cerrar">✕</button>
+    </div>
+    <div class="modal-body sin-pad">
+      <div class="atrib-scroll">
+        <table id="atrib-tabla">
+          <thead>
+            <tr>
+              <th class="col-chk"><input type="checkbox" id="atrib-check-all"></th>
+              <th>#</th>
+              <th></th>
+              <th>Nombre</th>
+              <th>Área</th>
+              <th>Perímetro</th>
+              <th>Vértices</th>
+              <th class="col-accion">Acción</th>
+            </tr>
+          </thead>
+          <tbody id="atrib-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span id="atrib-resumen" class="muted-txt"></span>
+    </div>
+  </div>
+</div>
+
+<!--  Configuración de grilla UTM (modal)                          -->
+<div id="grilla-modal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head">
+      <b>▦ Grilla de coordenadas UTM</b>
+      <button class="modal-x" id="grilla-cerrar">✕</button>
+    </div>
+    <div class="modal-body">
+      <label class="form-row">
+        <span>Intervalo de paso (m)</span>
+        <input type="number" id="g-intervalo" min="10" step="10" value="1000">
+      </label>
+      <p class="form-hint" id="g-auto-hint">Se ajustó automáticamente al tamaño de tu polígono.</p>
+
+      <label class="form-row">
+        <span>Escala de la grilla (1:N)</span>
+        <input type="number" id="g-escala" min="100" step="100" value="10000">
+      </label>
+      <p class="form-hint">Al fijar la escala se recalcula el intervalo de paso adecuado (desactiva el ajuste automático).</p>
+
+      <label class="form-row">
+        <span>Grosor de línea (px)</span>
+        <input type="number" id="g-grosor" min="0.25" step="0.25" value="3">
+      </label>
+
+      <label class="form-row">
+        <span>Tipo de línea</span>
+        <select id="g-tipo">
+          <option value="solid" selected>Continua (por defecto)</option>
+          <option value="dash">Discontinua (guiones)</option>
+          <option value="dot">Punteada</option>
+          <option value="dash-dot">Guion-punto</option>
+        </select>
+      </label>
+
+      <label class="form-row">
+        <span>Color de la línea</span>
+        <input type="color" id="g-color" value="#ffffff">
+      </label>
+
+      <label class="form-row">
+        <span>Etiquetas de coordenadas</span>
+        <select id="g-etiquetas">
+          <option value="si" selected>Mostrar en el borde</option>
+          <option value="no">Ocultar</option>
+        </select>
+      </label>
+
+      <details class="form-avanzado">
+        <summary>Opciones avanzadas</summary>
+        <label class="form-row">
+          <span>Tamaño de fuente de etiquetas (pt)</span>
+          <input type="number" id="g-fuente" min="6" max="48" step="1" value="14">
+        </label>
+        <p class="form-hint">Afecta a las etiquetas de la grilla y a las etiquetas generales (área, lados, vértices).</p>
+      </details>
+
+      <label class="form-row check">
+        <input type="checkbox" id="g-auto" checked>
+        <span>Ajustar automáticamente al tamaño del polígono</span>
+      </label>
+    </div>
+    <div class="modal-foot dual">
+      <button class="btn" id="g-quitar"><span class="ic">⊗</span> Quitar grilla</button>
+      <button class="btn primary" id="g-aplicar"><span class="ic">✓</span> Aplicar grilla</button>
+    </div>
+  </div>
+</div>
+
+<!--  Informe (modal)                                              -->
+<div id="informe-modal" class="modal" hidden>
+  <div class="modal-card grande">
+    <div class="modal-head">
+      <b>📄 Informe geoespacial</b>
+      <div class="atrib-tools">
+        <button class="mini-btn" id="informe-imprimir">🖨 Imprimir / PDF</button>
+      </div>
+      <button class="modal-x" id="informe-cerrar">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="informe-contenido"></div>
+    </div>
+  </div>
+</div>
+
+<output id="toast" class="toast" aria-live="polite"></output>
+
+<!--  Menú contextual (clic derecho sobre un polígono)             -->
+<div id="ctx-menu" class="ctx-menu" hidden>
+  <div class="ctx-title" id="ctx-title">Polígono</div>
+  <button class="ctx-item" id="ctx-activar"><span>◉</span> Seleccionar</button>
+  <button class="ctx-item" id="ctx-zoom"><span>⊙</span> Centrar en el mapa</button>
+  <button class="ctx-item" id="ctx-etiquetar"><span>🏷</span> Etiquetar área/perímetro</button>
+  <div class="ctx-sep"></div>
+  <button class="ctx-item danger" id="ctx-eliminar"><span>🗑</span> Eliminar polígono</button>
+</div>
+
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
